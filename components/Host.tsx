@@ -161,7 +161,7 @@ function Rounds({ league, change, open }: { league: League; change: Update; open
                   <b>{round}</b>
                   <span>
                     {game.name}
-                    <small>{game.status === 'live' ? 'Playing now. Tap to add results' : winners.length ? `Won by ${winners.map((w) => playerById[w.id].name).join(', ')}` : 'No results'}</small>
+                    <small>{game.status === 'live' ? 'Playing now. Tap to add results' : winners.length ? `Won by ${winners.map((w) => playerById[w.id].name).join(', ')}` : 'No results'}{game.points && `. Points: ${game.points.join(', ')}`}</small>
                   </span>
                 </button>
               </li>
@@ -240,6 +240,7 @@ function GameScreen({ game, league, photos, change, back, say }: { game: Game; l
       <div className="host-body with-actions">
         <input aria-label="Game name" value={draft.name} maxLength={40} onChange={(e) => edit({ name: e.target.value })} />
         <ModePicker mode={draft.mode} onChange={(mode) => edit({ mode })} />
+        <RoundPoints own={draft.points ?? null} usual={league.points} onChange={(points) => edit({ points })} />
         {draft.mode === 'order' ? (
           <TapOrder draft={draft} edit={edit} toggleDsq={toggleDsq} points={league.points} photos={photos} />
         ) : (
@@ -258,6 +259,36 @@ function GameScreen({ game, league, photos, change, back, say }: { game: Game; l
         </button>
       </div>
     </>
+  );
+}
+
+/** Points for this round only. */
+function RoundPoints({ own, usual, onChange }: { own: number[] | null; usual: number[]; onChange: (points: number[] | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const points = own ?? usual;
+  return (
+    <section className="card">
+      <button className="round-points" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>
+          {own ? 'Points, this round only' : 'Points'}
+          <b>{points.join(', ')}</b>
+        </span>
+        <u>{open ? 'Done' : 'Change'}</u>
+      </button>
+      {open && (
+        <>
+          {points.map((p, i) => (
+            <Stepper key={i} label={ordinal(i + 1)} value={p} onChange={(v) => onChange(points.map((x, j) => (j === i ? v : x)))} />
+          ))}
+          <p className="hint">Only changes this round. It counts once you reveal or save.</p>
+          {own && (
+            <button className="quiet" onClick={() => onChange(null)}>
+              Back to the usual {usual.join(', ')}
+            </button>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -461,7 +492,7 @@ function Setup({ league, photos, change, savePhoto, say }: { league: League; pho
         {league.points.map((p, i) => (
           <Stepper key={i} label={ordinal(i + 1)} value={p} onChange={(v) => setPoints(league.points.map((x, j) => (j === i ? v : x)))} />
         ))}
-        <p className="hint">Changing these re-scores every round.</p>
+        <p className="hint">Changing these re-scores every round, except any you’ve given their own points.</p>
       </section>
 
       <section className="card">

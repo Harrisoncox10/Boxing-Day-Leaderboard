@@ -41,6 +41,8 @@ export interface Game {
   /** What was typed, for modes 'high' and 'low'. */
   scores: Record<PlayerId, string>;
   dsq: PlayerId[];
+  /** This round's own points per place. Without them it uses the league's. */
+  points?: number[] | null;
 }
 
 export type Scene = 'board' | 'reveal' | 'champion';
@@ -88,9 +90,11 @@ export interface Result {
 
 /**
  * Places and points for one game. Level players share the place and its
- * points, and the next place is skipped (1st, 1st, 3rd).
+ * points, and the next place is skipped (1st, 1st, 3rd). `usual` is the
+ * league's points, for rounds without their own.
  */
-export function results(game: Game, points: number[]): Result[] {
+export function results(game: Game, usual: number[]): Result[] {
+  const points = game.points ?? usual;
   const dsq = new Set(game.dsq);
   const placed: { id: PlayerId; place: number }[] = [];
 

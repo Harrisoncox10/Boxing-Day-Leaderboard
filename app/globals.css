@@ -162,6 +162,10 @@ h1, h2, h3 { font-family: var(--display); font-weight: 400; line-height: 1; text
 .modes button + button { border-left: 3px solid var(--ink); }
 .modes [aria-pressed='true'] { background: var(--green); color: var(--paper); }
 
+.round-points { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; text-align: left; font-size: 18px; line-height: 1.2; }
+.round-points b { display: block; font-size: 21px; font-weight: 700; }
+.round-points u { text-underline-offset: 3px; }
+
 .rounds { display: grid; gap: 10px; }
 .rounds button { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 14px; text-align: left; padding: 8px 14px; background: #fff; border: 3px solid var(--ink); border-radius: 14px; font-size: 21px; line-height: 1.15; }
 .rounds b { font-family: var(--display); font-weight: 400; font-size: 26px; min-width: 32px; color: var(--bright); }

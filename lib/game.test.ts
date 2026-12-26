@@ -50,6 +50,17 @@ test('the table adds up finished games only', () => {
   assert.equal(standings(league, b.id)[0].id, 'tony');
 });
 
+test('a round can have its own points without changing the others', () => {
+  const league = emptyLeague();
+  const round = (id: string) => ({ ...newGame(id, 'order'), status: 'done' as const, order: ['tony', 'dean'] });
+  league.games = [round('a'), { ...round('b'), points: [10, 0, 0, 0, 0] }];
+  assert.deepEqual(standings(league).slice(0, 2).map((r) => [r.id, r.total]), [['tony', 15], ['dean', 4]]);
+  league.points = [6, 5, 4, 3, 2];
+  assert.deepEqual(standings(league).slice(0, 2).map((r) => [r.id, r.total]), [['tony', 16], ['dean', 5]]);
+  league.games[1].points = null;
+  assert.equal(standings(league)[0].total, 12);
+});
+
 test('points added by hand count towards the table', () => {
   let league = emptyLeague();
   league.games = [{ ...newGame('a', 'order'), status: 'done' as const, order: ['tony', 'dean'] }];
