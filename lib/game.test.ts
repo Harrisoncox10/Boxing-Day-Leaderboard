@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DEFAULT_POINTS, emptyLeague, newGame, ordinal, parseScore, results, standings } from './game.ts';
+
+const points = (rows: { id: string; points: number }[]) =>
+  Object.fromEntries(rows.filter((r) => r.points).map((r) => [r.id, r.points]));
+
+test('tapped order gives 5, 4, 3, 2, 1 and nothing after fifth', () => {
+  const g = { ...newGame('Darts', 'order'), order: ['tony', 'dean', 'tash', 'glenn', 'jodie', 'terry'] };
+  assert.deepEqual(points(results(g, DEFAULT_POINTS)), { tony: 5, dean: 4, tash: 3, glenn: 2, jodie: 1 });
+});
+
+test('highest and lowest wins', () => {
+  const scores = { tony: '10', dean: '-2', tash: '7.5' };
+  assert.deepEqual(points(results({ ...newGame('a', 'high'), scores }, DEFAULT_POINTS)), { tony: 5, tash: 4, dean: 3 });
+  assert.deepEqual(points(results({ ...newGame('a', 'low'), scores }, DEFAULT_POINTS)), { dean: 5, tash: 4, tony: 3 });
+});
+
+test('ties share a place and skip the next', () => {
+  const scored = results({ ...newGame('a', 'high'), scores: { tony: '9', dean: '9.0', tash: '1' } }, DEFAULT_POINTS);
+  assert.deepEqual(points(scored), { tony: 5, dean: 5, tash: 3 });
+  const tapped = results({ ...newGame('a', 'order'), order: ['tony', 'dean', 'tash'], ties: ['dean'] }, DEFAULT_POINTS);
+  assert.deepEqual(points(tapped), { tony: 5, dean: 5, tash: 3 });
+});
+
+test('a disqualified player scores nothing and everyone below moves up', () => {
+  const scored = results({ ...newGame('a', 'high'), scores: { tony: '9', dean: '8' }, dsq: ['tony'] }, DEFAULT_POINTS);
+  assert.deepEqual(points(scored), { dean: 5 });
+  assert.equal(scored.find((r) => r.id === 'tony')?.dsq, true);
+  const tapped = results({ ...newGame('a', 'order'), order: ['tony', 'dean'], ties: ['dean'], dsq: ['tony'] }, DEFAULT_POINTS);
+  assert.deepEqual(points(tapped), { dean: 5 });
+});
+
+test('scores can be times, and rubbish is ignored', () => {
+  assert.equal(parseScore('1:23.5'), 83.5);
+  assert.equal(parseScore('1:00:01'), 3601);
+  assert.equal(parseScore('-4'), -4);
+  assert.equal(parseScore('0'), 0);
+  for (const bad of ['', '-', '.', 'abc', '1:', undefined]) assert.equal(parseScore(bad), null);
+});
+
+test('the table adds up finished games only', () => {
+  const league = emptyLeague();
+  const a = { ...newGame('a', 'order'), status: 'done' as const, order: ['tony', 'dean'] };
+  const b = { ...newGame('b', 'order'), status: 'done' as const, order: ['dean', 'tony'] };
+  const c = { ...newGame('c', 'order'), order: ['tash'] };
+  league.games = [a, b, c];
+  const table = standings(league);
+  assert.deepEqual(table.slice(0, 3).map((r) => [r.total, r.rank, r.joint]), [[9, 1, true], [9, 1, true], [0, 3, true]]);
+  assert.equal(standings(league, b.id)[0].id, 'tony');
+});
+
+test('ordinals', () => assert.deepEqual([1, 2, 3, 4, 11, 21].map(ordinal), ['1st', '2nd', '3rd', '4th', '11th', '21st']));
