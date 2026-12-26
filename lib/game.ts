@@ -48,11 +48,13 @@ export type Scene = 'board' | 'reveal' | 'champion';
 export interface League {
   games: Game[];
   points: number[];
+  /** Points the host has added (or taken away) by hand. */
+  bonus: Record<PlayerId, number>;
   /** What the TV should show. A new nonce makes it (re)start. */
   tv: { scene: Scene; gameId?: string; nonce: number };
 }
 
-export const emptyLeague = (): League => ({ games: [], points: DEFAULT_POINTS, tv: { scene: 'board', nonce: 0 } });
+export const emptyLeague = (): League => ({ games: [], points: DEFAULT_POINTS, bonus: {}, tv: { scene: 'board', nonce: 0 } });
 
 export function newGame(name: string, mode: Mode): Game {
   return {
@@ -126,7 +128,9 @@ export function results(game: Game, points: number[]): Result[] {
 
 export interface Standing {
   id: PlayerId;
+  /** Round points plus bonus, never below zero. */
   total: number;
+  bonus: number;
   wins: number;
   rank: number;
   joint: boolean;
@@ -143,7 +147,7 @@ export function standings(league: League, exceptGameId?: string): Standing[] {
       if (r.place === 1) wins[r.id] = (wins[r.id] ?? 0) + 1;
     }
   }
-  const rows = PLAYERS.map((p) => ({ id: p.id, total: total[p.id] ?? 0, wins: wins[p.id] ?? 0 })).sort(
+  const rows = PLAYERS.map((p) => ({ id: p.id, total: Math.max(0, (total[p.id] ?? 0) + (league.bonus[p.id] ?? 0)), bonus: league.bonus[p.id] ?? 0, wins: wins[p.id] ?? 0 })).sort(
     (a, b) => b.total - a.total || b.wins - a.wins,
   );
   return rows.map((row) => ({
@@ -151,6 +155,11 @@ export function standings(league: League, exceptGameId?: string): Standing[] {
     rank: rows.findIndex((r) => r.total === row.total) + 1,
     joint: rows.filter((r) => r.total === row.total).length > 1,
   }));
+}
+
+/** Adds to (or takes from) one player's total by hand. */
+export function addBonus(league: League, id: PlayerId, by: number): League {
+  return { ...league, bonus: { ...league.bonus, [id]: (league.bonus[id] ?? 0) + by } };
 }
 
 export function ordinal(n: number): string {

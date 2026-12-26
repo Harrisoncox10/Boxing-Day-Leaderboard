@@ -113,6 +113,7 @@ export function useLeague() {
   const [photos, setPhotos] = useState<Photos>({});
   const [offline, setOffline] = useState(false);
   const latest = useRef<Snapshot | null>(null);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const refresh = useCallback(async () => {
     try {
@@ -163,7 +164,7 @@ export function useLeague() {
   }, [photosVersion]);
 
   /** Applies a change to the newest league, retrying if another phone got in first. */
-  const update = useCallback(
+  const updateNow = useCallback(
     async (pin: string, change: (league: League) => League): Promise<void> => {
       for (let attempt = 0; attempt < 4; attempt++) {
         const base = attempt === 0 && latest.current ? latest.current : await backend().load();
@@ -182,6 +183,16 @@ export function useLeague() {
       throw new Error(REFUSED.conflict);
     },
     [],
+  );
+
+  /** One change at a time, so quick taps all count. */
+  const update = useCallback(
+    (pin: string, change: (league: League) => League): Promise<void> => {
+      const run = queue.current.then(() => updateNow(pin, change));
+      queue.current = run.catch(() => {});
+      return run;
+    },
+    [updateNow],
   );
 
   const savePhoto = useCallback(

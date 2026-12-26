@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_POINTS, emptyLeague, newGame, ordinal, parseScore, results, standings } from './game.ts';
+import { DEFAULT_POINTS, addBonus, emptyLeague, newGame, ordinal, parseScore, results, standings } from './game.ts';
 
 const points = (rows: { id: string; points: number }[]) =>
   Object.fromEntries(rows.filter((r) => r.points).map((r) => [r.id, r.points]));
@@ -48,6 +48,14 @@ test('the table adds up finished games only', () => {
   const table = standings(league);
   assert.deepEqual(table.slice(0, 3).map((r) => [r.total, r.rank, r.joint]), [[9, 1, true], [9, 1, true], [0, 3, true]]);
   assert.equal(standings(league, b.id)[0].id, 'tony');
+});
+
+test('points added by hand count towards the table', () => {
+  let league = emptyLeague();
+  league.games = [{ ...newGame('a', 'order'), status: 'done' as const, order: ['tony', 'dean'] }];
+  league = addBonus(addBonus(league, 'dean', 1), 'dean', 1);
+  assert.deepEqual(standings(league).slice(0, 2).map((r) => [r.id, r.total, r.bonus]), [['dean', 6, 2], ['tony', 5, 0]]);
+  assert.equal(standings(addBonus(league, 'tash', -3)).find((r) => r.id === 'tash')?.total, 0);
 });
 
 test('ordinals', () => assert.deepEqual([1, 2, 3, 4, 11, 21].map(ordinal), ['1st', '2nd', '3rd', '4th', '11th', '21st']));

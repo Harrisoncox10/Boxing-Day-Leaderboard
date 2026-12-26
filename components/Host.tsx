@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { DEFAULT_POINTS, PLAYERS, emptyLeague, newGame, ordinal, parseScore, playerById, results, standings, type Game, type League, type Mode, type PlayerId } from '@/lib/game';
+import { DEFAULT_POINTS, PLAYERS, addBonus, emptyLeague, newGame, ordinal, parseScore, playerById, results, standings, type Game, type League, type Mode, type PlayerId } from '@/lib/game';
 import { REFUSED, checkPin, isDemo, useLeague, type Photos } from '@/lib/store';
 import { Belt, Face } from './bits';
 
@@ -62,7 +62,7 @@ export function Host() {
             {offline && <span>Reconnecting…</span>}
           </header>
           {tab === 'rounds' && <Rounds league={league} change={change} open={setOpenId} />}
-          {tab === 'table' && <Table league={league} photos={photos} />}
+          {tab === 'table' && <Table league={league} photos={photos} change={change} />}
           {tab === 'tv' && <Setup league={league} photos={photos} change={change} say={setMessage} savePhoto={(id, image) => attempt(() => savePhoto(pin, id, image))} />}
           <nav className="tabs">
             {(['rounds', 'table', 'tv'] as const).map((t) => (
@@ -395,9 +395,10 @@ function TypeScores({ draft, edit, toggleDsq, points, photos }: EntryProps) {
 
 // ───────────────────────── table ─────────────────────────
 
-function Table({ league, photos }: { league: League; photos: Photos }) {
+function Table({ league, photos, change }: { league: League; photos: Photos; change: Update }) {
   return (
     <div className="host-body">
+      <p className="hint">Tap + or − to change anyone’s score. It shows on the TV straight away.</p>
       <ol className="entry">
         {standings(league).map((r) => (
           <li key={r.id} style={tint(r.id)}>
@@ -405,9 +406,15 @@ function Table({ league, photos }: { league: League; photos: Photos }) {
             <Face id={r.id} photos={photos} />
             <span className="who">
               {playerById[r.id].name}
-              {r.wins > 0 && <small>{plural(r.wins, 'win')}</small>}
+              <small>{[r.wins > 0 && plural(r.wins, 'win'), r.bonus !== 0 && `${r.bonus > 0 ? '+' : '−'}${Math.abs(r.bonus)} by you`].filter(Boolean).join(', ')}</small>
             </span>
+            <button className="nudge" aria-label={`Take a point from ${playerById[r.id].name}`} disabled={r.total <= 0} onClick={() => change((l) => addBonus(l, r.id, -1))}>
+              −
+            </button>
             <b className="total">{r.total}</b>
+            <button className="nudge" aria-label={`Give ${playerById[r.id].name} a point`} onClick={() => change((l) => addBonus(l, r.id, 1))}>
+              +
+            </button>
           </li>
         ))}
       </ol>
