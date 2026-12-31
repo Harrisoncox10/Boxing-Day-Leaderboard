@@ -49,6 +49,35 @@ test('typed scores: highest, lowest, times, ties, minus and nonsense', async ({ 
   await tv.expectTop(['Liv 9', 'James 5', 'Jodie 4', 'Tony 4', 'Terry 2']);
 });
 
+test('exact points: everyone gets just what the host types', async ({ phone, tv }) => {
+  await phone.start('Quiz');
+  await phone.place('James', 'Liv');
+  await phone.save();
+
+  await phone.start('Bowling', 'Exact points');
+  // Points per place mean nothing here.
+  await expect(phone.page.getByRole('button', { name: /^Points/ })).toHaveCount(0);
+  await phone.points({ Charlotte: '3', Terry: '1', Glenn: '12', Dean: '8', Jodie: '6', Jessica: '20', Denise: '7', Tony: '0', James: '1:30', Liv: '8' });
+  await expect(phone.page.getByLabel('James’s points')).toHaveAttribute('aria-invalid', 'true');
+  await phone.points({ James: '-2' });
+  await expect(phone.row('Jessica')).toContainText('1st+20');
+  await expect(phone.row('Liv')).toContainText('3rd+8');
+  await phone.page.getByLabel('DSQ Glenn').click();
+  await phone.reveal();
+
+  // All seven scorers get a step, not only five, and nobody falls off the screen.
+  await expect(tv.stage().locator('h3')).toHaveText(['Terry', 'Charlotte', 'Jodie', 'Denise', 'Dean', 'Liv', 'Jessica'], { timeout: 25_000 });
+  await expect(tv.stage().locator('.stair.is-first')).toContainText('1st+20');
+  await expect(tv.stage().locator('.also')).toContainText('DSQ');
+  await phone.tab('TV & setup');
+  await phone.page.getByRole('button', { name: 'Show the table' }).click();
+  await tv.expectTop(['Jessica 20', 'Liv 12', 'Dean 8', 'Denise 7', 'Jodie 6', 'James 3', 'Charlotte 3', 'Terry 1', 'Glenn 0', 'Tony 0']);
+
+  // Changing the usual points moves the quiz only.
+  await phone.page.getByLabel('More points for 2nd').click();
+  await tv.expectTop(['Jessica 20', 'Liv 13', 'Dean 8']);
+});
+
 test('one round can have its own points without touching the others', async ({ phone, tv }) => {
   await phone.start('Quiz');
   await phone.place('James', 'Liv');

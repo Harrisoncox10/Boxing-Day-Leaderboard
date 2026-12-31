@@ -131,3 +131,36 @@ test('points added by hand count towards the table', () => {
 });
 
 test('ordinals', () => assert.deepEqual([1, 2, 3, 4, 11, 21].map(ordinal), ['1st', '2nd', '3rd', '4th', '11th', '21st']));
+
+test('exact points are what was typed, whatever the points per place', () => {
+  const g: Game = {
+    ...newGame('a', 'exact'),
+    scores: { tony: '12', dean: '12', tash: '-3', glenn: '0', jodie: '1:20', terry: '50', harvey: '2.5' },
+    dsq: ['terry'],
+    points: [100],
+  };
+  assert.deepEqual(points(results(g, DEFAULT_POINTS)), { tony: 12, dean: 12, harvey: 2.5, tash: -3 });
+  assert.deepEqual(
+    results(g, DEFAULT_POINTS)
+      .filter((r) => r.place)
+      .map((r) => [r.id, r.place]),
+    [
+      ['dean', 1],
+      ['tony', 1],
+      ['harvey', 3],
+      ['glenn', 4],
+      ['tash', 5],
+    ],
+  );
+  const league: League = {
+    ...emptyLeague(),
+    games: [
+      { ...g, status: 'done' },
+      { ...newGame('b', 'exact'), status: 'done', scores: { harvey: '0.1', tash: '1' } },
+    ],
+    bonus: { harvey: 0.2 },
+  };
+  const totals = Object.fromEntries(standings(league).map((r) => [r.id, r.total]));
+  assert.equal(totals.harvey, 2.8);
+  assert.equal(totals.tash, 0);
+});

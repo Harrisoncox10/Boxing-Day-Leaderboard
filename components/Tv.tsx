@@ -186,6 +186,9 @@ function Board({
   const gained = Object.fromEntries(lastResults.map((r) => [r.id, r.points]));
   const top = Math.max(table[0].total, 1);
   const leaders = table.filter((r) => r.rank === 1 && r.total > 0);
+  // Space kept at the end of the longest ribbon for the face and the numbers.
+  const digits = Math.max(...table.map((r) => `${r.total}${gained[r.id] ?? ''}`.length));
+  const room = 11.5 + 1.5 * Math.max(0, digits - 3);
 
   return (
     <>
@@ -235,7 +238,7 @@ function Board({
 
       <ol className="board">
         {table.map((row) => (
-          <Row key={row.id} row={row} width={row.total / top} gained={gained[row.id]} photos={photos} />
+          <Row key={row.id} row={row} width={row.total / top} room={room} gained={gained[row.id]} photos={photos} />
         ))}
       </ol>
     </>
@@ -282,13 +285,13 @@ function Leader({ leaders, photos, closed }: { leaders: Standing[]; photos: Phot
   );
 }
 
-function Row({ row, width, gained, photos }: { row: Standing; width: number; gained?: number; photos: Photos }) {
+function Row({ row, width, room, gained, photos }: { row: Standing; width: number; room: number; gained?: number; photos: Photos }) {
   return (
     <motion.li layout="position" transition={{ type: 'spring', stiffness: 60, damping: 14 }} className={row.total > 0 && row.rank === 1 ? 'is-first' : ''} style={tint(row.id)}>
       <span className="rank">{row.total > 0 ? row.rank : '–'}</span>
       <span className="name">{personById[row.id].name}</span>
       <span className="track">
-        <span className="ribbon" style={{ width: `calc((100% - 11.5em) * ${width})` }} />
+        <span className="ribbon" style={{ width: `calc((100% - ${room}em) * ${width})` }} />
         <Face id={row.id} photos={photos} />
         <b className="total">{row.total}</b>
         {gained ? <b className="gained">+{gained}</b> : null}
@@ -313,7 +316,7 @@ function Reveal({ game, round, points, photos, onDone }: { game: Game; round: nu
     const all = results(game, points, event.roster);
     return {
       groups: byPlace(all.filter((r) => r.points > 0)),
-      rest: all.filter((r) => r.place !== null && r.points === 0),
+      rest: all.filter((r) => r.place !== null && r.points <= 0),
       dsq: all.filter((r) => r.dsq),
     };
   });
@@ -325,7 +328,9 @@ function Reveal({ game, round, points, photos, onDone }: { game: Game; round: nu
 
   useEffect(() => {
     const winnerNext = step === lastStep - 1;
-    const wait = step === 0 ? 2600 : step === lastStep ? 8000 : winnerNext ? 3200 : step === 1 && !rest.length && !dsq.length ? 500 : 1700;
+    // With lots of places to get through, the ones below 5th go by quickly.
+    const early = step > 1 && step < lastStep - 5;
+    const wait = step === 0 ? 2600 : step === lastStep ? 8000 : winnerNext ? 3200 : step === 1 && !rest.length && !dsq.length ? 500 : early ? 900 : 1700;
     if (step === 0) sound.start(event.theme);
     if (step === 1 && dsq.length) sound.thud();
     if (step > 1 && step < lastStep) sound.pop(step);

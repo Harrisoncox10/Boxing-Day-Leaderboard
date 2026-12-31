@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { EVENTS, eventBySlug, personById, type PartyEvent, type PlayerId } from '@/lib/events';
-import { DEFAULT_POINTS, addBonus, emptyLeague, listNames, newGame, ordinal, parseScore, results, standings, type Game, type League, type Mode } from '@/lib/game';
+import { DEFAULT_POINTS, addBonus, emptyLeague, listNames, newGame, ordinal, readScore, results, standings, type Game, type League, type Mode } from '@/lib/game';
 import { REFUSED, TROUBLE, checkPin, isDemo, useLeague, type Photos } from '@/lib/store';
 import { Face, Trophy, tint } from './bits';
 
@@ -15,6 +15,7 @@ const MODES: [Mode, string][] = [
   ['order', 'Tap in order'],
   ['high', 'Highest wins'],
   ['low', 'Lowest wins'],
+  ['exact', 'Exact points'],
 ];
 
 export function Host({ slug }: { slug: string }) {
@@ -201,7 +202,7 @@ function Rounds({ league, closed, change, open }: { league: League; closed: bool
                         : winners.length
                           ? `Won by ${listNames(winners.map((w) => personById[w.id].name))}`
                           : 'No results'}
-                      {game.points && `. Points: ${game.points.join(', ')}`}
+                      {game.points && game.mode !== 'exact' && `. Points: ${game.points.join(', ')}`}
                     </small>
                   </span>
                 </button>
@@ -304,7 +305,7 @@ function GameScreen({
       <div className="host-body with-actions">
         <input aria-label="Game name" value={draft.name} maxLength={40} onChange={(e) => edit({ name: e.target.value })} />
         <ModePicker mode={draft.mode} onChange={(mode) => edit({ mode })} />
-        <RoundPoints own={draft.points ?? null} usual={league.points} onChange={(points) => edit({ points })} />
+        {draft.mode !== 'exact' && <RoundPoints own={draft.points ?? null} usual={league.points} onChange={(points) => edit({ points })} />}
         {draft.mode === 'order' ? (
           <TapOrder draft={draft} edit={edit} toggleDsq={toggleDsq} points={league.points} photos={photos} />
         ) : (
@@ -463,6 +464,7 @@ function TapOrder({ draft, edit, toggleDsq, points, photos }: EntryProps) {
 
 function TypeScores({ draft, edit, toggleDsq, points, photos }: EntryProps) {
   const { roster } = useEvent();
+  const exact = draft.mode === 'exact';
   const players = roster.map((id) => personById[id]);
   const byId = Object.fromEntries(results(draft, points, roster).map((r) => [r.id, r]));
   const [focused, setFocused] = useState<PlayerId | null>(null);
@@ -473,11 +475,11 @@ function TypeScores({ draft, edit, toggleDsq, points, photos }: EntryProps) {
 
   return (
     <>
-      <p className="hint">Leave anyone who didn’t play blank. Times work too, like 1:23.4</p>
+      <p className="hint">{exact ? 'Type the points each person gets. Leave anyone who didn’t play blank.' : 'Leave anyone who didn’t play blank. Times work too, like 1:23.4'}</p>
       <ul className="entry">
         {players.map((p, i) => {
           const text = draft.scores[p.id] ?? '';
-          const bad = text.trim() !== '' && parseScore(text) === null;
+          const bad = text.trim() !== '' && readScore(draft.mode, text) === null;
           const out = draft.dsq.includes(p.id);
           return (
             <li key={p.id} style={tint(p.id)} className={out ? 'is-out' : ''}>
@@ -488,7 +490,7 @@ function TypeScores({ draft, edit, toggleDsq, points, photos }: EntryProps) {
                 ref={(el) => {
                   inputs.current[p.id] = el;
                 }}
-                aria-label={`${p.name}’s score`}
+                aria-label={`${p.name}’s ${exact ? 'points' : 'score'}`}
                 aria-invalid={bad}
                 inputMode="decimal"
                 autoComplete="off"
@@ -504,9 +506,11 @@ function TypeScores({ draft, edit, toggleDsq, points, photos }: EntryProps) {
                   <button type="button" onPointerDown={hold} onMouseDown={hold} onClick={() => set(p.id, text.startsWith('-') ? text.slice(1) : `-${text}`)}>
                     + / −
                   </button>
-                  <button type="button" onPointerDown={hold} onMouseDown={hold} onClick={() => set(p.id, `${text}:`)}>
-                    min : sec
-                  </button>
+                  {!exact && (
+                    <button type="button" onPointerDown={hold} onMouseDown={hold} onClick={() => set(p.id, `${text}:`)}>
+                      min : sec
+                    </button>
+                  )}
                   <button
                     type="button"
                     onPointerDown={hold}

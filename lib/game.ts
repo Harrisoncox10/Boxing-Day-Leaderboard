@@ -5,7 +5,8 @@ import type { PlayerId } from './events.ts';
 /** 1st gets the first number, 2nd the second, and so on. Everyone else gets nothing. */
 export const DEFAULT_POINTS = [5, 4, 3, 2, 1];
 
-export type Mode = 'order' | 'high' | 'low';
+/** 'exact' rounds have no points per place: what's typed is what each player gets. */
+export type Mode = 'order' | 'high' | 'low' | 'exact';
 
 export interface Game {
   id: string;
@@ -16,7 +17,7 @@ export interface Game {
   order: PlayerId[];
   /** Players level with whoever is just above them in `order`. */
   ties: PlayerId[];
-  /** What was typed, for modes 'high' and 'low'. */
+  /** What was typed, for every mode but 'order'. */
   scores: Record<PlayerId, string>;
   dsq: PlayerId[];
   /** This round's own points per place. Without them it uses the league's. */
@@ -57,6 +58,9 @@ export function parseScore(text: string | undefined): number | null {
   return t.split(':').reduce((total, part) => total * 60 + Number(part), 0);
 }
 
+/** What a typed score is worth in this mode. Points can't be a time. */
+export const readScore = (mode: Mode, text: string | undefined) => (mode === 'exact' && text?.includes(':') ? null : parseScore(text));
+
 export interface Result {
   id: PlayerId;
   /** null when disqualified or didn't play. */
@@ -84,9 +88,9 @@ export function results(game: Game, usual: number[], roster: PlayerId[]): Result
         placed.push({ id, place: tied ? placed[i - 1].place : i + 1 });
       });
   } else {
-    const sign = game.mode === 'high' ? -1 : 1;
+    const sign = game.mode === 'low' ? 1 : -1;
     roster
-      .map((id) => ({ id, value: parseScore(game.scores[id]) }))
+      .map((id) => ({ id, value: readScore(game.mode, game.scores[id]) }))
       .filter((r): r is { id: string; value: number } => r.value !== null && !dsq.has(r.id))
       .sort((a, b) => sign * (a.value - b.value))
       .forEach((r, i, all) => {
@@ -96,9 +100,11 @@ export function results(game: Game, usual: number[], roster: PlayerId[]): Result
   }
 
   const seen = new Set(placed.map((r) => r.id));
-  const score = (id: PlayerId) => (game.mode === 'order' ? '' : (game.scores[id] ?? '').trim());
+  const typed = game.mode === 'high' || game.mode === 'low';
+  const score = (id: PlayerId) => (typed ? (game.scores[id] ?? '').trim() : '');
+  const earned = (r: { id: PlayerId; place: number }) => (game.mode === 'exact' ? readScore('exact', game.scores[r.id])! : (points[r.place - 1] ?? 0));
   return [
-    ...placed.map((r) => ({ ...r, points: points[r.place - 1] ?? 0, dsq: false, score: score(r.id) })),
+    ...placed.map((r) => ({ ...r, points: earned(r), dsq: false, score: score(r.id) })),
     ...roster
       .filter((id) => !seen.has(id))
       .map((id) => ({
@@ -135,7 +141,7 @@ export function standings(league: League, roster: PlayerId[], exceptGameId?: str
   const rows = roster
     .map((id) => {
       const bonus = league.bonus[id] ?? 0;
-      return { id, total: Math.max(0, (total[id] ?? 0) + bonus), bonus, wins: wins[id] ?? 0 };
+      return { id, total: Math.max(0, Math.round(((total[id] ?? 0) + bonus) * 100) / 100), bonus, wins: wins[id] ?? 0 };
     })
     .sort((a, b) => b.total - a.total || b.wins - a.wins);
   return rows.map((row) => ({

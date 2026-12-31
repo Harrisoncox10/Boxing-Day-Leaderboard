@@ -13,6 +13,7 @@ Family games leaderboards. The TV shows the table, the phone runs it. Each event
 
 - 1st to 5th get 5, 4, 3, 2 and 1 points. Change these for every round on the phone under TV & setup, or for a single round on that round's screen.
 - Each round is tapped in finishing order, or scored by highest or lowest number (or time).
+- Or pick **Exact points** and type what each person gets. Points per place don't apply to that round.
 - Level players share the place and its points, and the next place is skipped.
 - The host can add or take points by hand on the phone's Table tab.
 - Disqualified players score nothing, and everyone below moves up.

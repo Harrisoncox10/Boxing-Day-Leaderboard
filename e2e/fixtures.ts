@@ -19,7 +19,7 @@ export class Phone {
   row = (name: string): Locator => this.page.locator('.entry li', { has: this.page.locator('.who', { hasText: new RegExp(`^${name}`) }) });
   toast = (text: string | RegExp) => expect(this.page.locator('.toast')).toHaveText(text);
 
-  async start(name: string, scoring: 'Tap in order' | 'Highest wins' | 'Lowest wins' = 'Tap in order') {
+  async start(name: string, scoring: 'Tap in order' | 'Highest wins' | 'Lowest wins' | 'Exact points' = 'Tap in order') {
     await this.tab('Rounds');
     await this.page.getByPlaceholder('What are you playing?').fill(name);
     await this.page.getByRole('button', { name: scoring }).click();
@@ -31,6 +31,9 @@ export class Phone {
   }
   async score(scores: Record<string, string>) {
     for (const [name, score] of Object.entries(scores)) await this.page.getByLabel(`${name}’s score`).fill(score);
+  }
+  async points(points: Record<string, string>) {
+    for (const [name, n] of Object.entries(points)) await this.page.getByLabel(`${name}’s points`).fill(n);
   }
   async reveal() {
     await this.page.getByRole('button', { name: 'Reveal on TV' }).click();

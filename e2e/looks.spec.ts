@@ -59,10 +59,30 @@ test('the round screen fits a small phone and is accessible', async ({ phone }) 
   await phone.page.setViewportSize({ width: 320, height: 568 });
   await phone.start('Quiz');
   await phone.place('Liv', 'Charlotte');
-  for (const mode of ['Tap in order', 'Highest wins']) {
+  for (const mode of ['Tap in order', 'Highest wins', 'Exact points']) {
     await phone.page.getByRole('button', { name: mode }).click();
     expect(await phone.page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     const { violations } = await axe(phone.page).analyze();
     expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
+  }
+});
+
+test('big scores stay inside the board', async ({ page, db }) => {
+  const scores = { charlotte: '1250', terry: '999.5', glenn: '1249', liv: '12', james: '1000' };
+  const game = { id: 'big', name: 'Pinball', mode: 'exact', status: 'done', order: [], ties: [], scores, dsq: [] };
+  const league = { games: [game], points: [5, 4, 3, 2, 1], bonus: { charlotte: 1000 }, tv: { scene: 'board', nonce: 0 } };
+  await db.query("update boxing_day.state set data = $1, version = 1 where slug = 'new-years-eve'", [league]);
+  for (const [width, height] of Object.values(SCREENS)) {
+    await page.setViewportSize({ width, height });
+    const tv = new Tv(page);
+    await tv.open();
+    await tv.expectTop(['Charlotte 2250', 'Glenn 1249', 'James 1000', 'Terry 999.5', 'Liv 12']);
+    // The ribbons take a moment to grow.
+    await page.waitForTimeout(2500);
+    const over = await page.evaluate(() => {
+      const edge = document.querySelector('.board')!.getBoundingClientRect().right;
+      return [...document.querySelectorAll('.board .total, .board .gained')].filter((el) => el.getBoundingClientRect().right > edge - 4).map((el) => el.textContent);
+    });
+    expect(over, `${width} wide`).toEqual([]);
   }
 });
