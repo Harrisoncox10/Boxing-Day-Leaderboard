@@ -1,6 +1,8 @@
 // Every sound is made here, so there are no audio files to load. Browsers keep
 // quiet until somebody clicks: unlock() is called from the TV's start button.
 
+import type { Theme } from './events';
+
 let ctx: AudioContext | null = null;
 
 export function unlock() {
@@ -40,10 +42,67 @@ function hit(at: number, gain: number, cutoff: number, length = 0.09) {
   source.start(t);
 }
 
+/** Something is starting: a ringside bell, or Big Ben. */
+export function start(theme: Theme) {
+  if (theme === 'boxing') return bell();
+  [415.3, 370, 329.6, 246.9].forEach((f, i) => chime(f, i * 0.42));
+}
+
+function chime(freq: number, at: number, length = 2.2) {
+  for (const [ratio, gain] of [
+    [0.5, 0.1],
+    [1, 0.2],
+    [2.01, 0.1],
+    [3.02, 0.05],
+    [4.2, 0.03],
+  ])
+    tone(freq * ratio, at, length, gain);
+}
+
+/** One second closer to midnight. */
+export function tick() {
+  tone(880, 0, 0.12, 0.25, 'triangle');
+}
+
+/** Midnight: the bong, then the first lines of Auld Lang Syne. */
+export function midnight() {
+  chime(164.8, 0, 4);
+  const [C, F, G, A, D] = [261.6, 349.2, 392, 440, 587.3];
+  const C5 = 523.3;
+  const tune: [number, number][] = [
+    [C, 1],
+    [F, 1.5],
+    [F, 0.5],
+    [F, 1],
+    [A, 1],
+    [G, 1.5],
+    [F, 0.5],
+    [G, 1],
+    [A, 1],
+    [F, 1.5],
+    [F, 0.5],
+    [A, 1],
+    [C5, 1],
+    [D, 3],
+  ];
+  let at = 2;
+  for (const [f, beats] of tune) {
+    tone(f, at, beats * 0.62 + 0.15, 0.14, 'triangle');
+    tone(f / 2, at, beats * 0.62 + 0.15, 0.1, 'sine');
+    at += beats * 0.62;
+  }
+}
+
 /** Ding ding ding. */
 export function bell(times = 3) {
   for (let i = 0; i < times; i++) {
-    for (const [ratio, gain] of [[1, 0.22], [2.4, 0.13], [3.9, 0.08], [5.4, 0.04]]) tone(620 * ratio, i * 0.27, 1.5, gain);
+    for (const [ratio, gain] of [
+      [1, 0.22],
+      [2.4, 0.13],
+      [3.9, 0.08],
+      [5.4, 0.04],
+    ])
+      tone(620 * ratio, i * 0.27, 1.5, gain);
   }
 }
 
@@ -63,7 +122,14 @@ export function thud() {
 }
 
 export function fanfare() {
-  const notes: [number, number, number][] = [[392, 0, 0.16], [523, 0.16, 0.16], [659, 0.32, 0.16], [784, 0.48, 0.34], [659, 0.82, 0.16], [784, 0.98, 1.3]];
+  const notes: [number, number, number][] = [
+    [392, 0, 0.16],
+    [523, 0.16, 0.16],
+    [659, 0.32, 0.16],
+    [784, 0.48, 0.34],
+    [659, 0.82, 0.16],
+    [784, 0.98, 1.3],
+  ];
   for (const [f, at, length] of notes) {
     tone(f, at, length + 0.1, 0.12, 'sawtooth');
     tone(f / 2, at, length + 0.1, 0.12, 'triangle');

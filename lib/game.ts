@@ -1,28 +1,6 @@
-// The rules: players, places and points. No React, no database.
+// The rules: places and points. No React, no database.
 
-export type PlayerId = string;
-
-export interface Player {
-  id: PlayerId;
-  name: string;
-  colour: string;
-}
-
-// Harrison is game master, so he isn't on the board.
-export const PLAYERS: Player[] = [
-  { id: 'charlotte', name: 'Charlotte', colour: '#ff8fbd' },
-  { id: 'terry', name: 'Terry', colour: '#ff8a1f' },
-  { id: 'glenn', name: 'Glenn', colour: '#4fb9f5' },
-  { id: 'dean', name: 'Dean', colour: '#8e6bf2' },
-  { id: 'jodie', name: 'Jodie', colour: '#1fbfa4' },
-  { id: 'jessica', name: 'Jessica', colour: '#ffc928' },
-  { id: 'denise', name: 'Denise', colour: '#d948bd' },
-  { id: 'tony', name: 'Tony', colour: '#8fcb2e' },
-  { id: 'harvey', name: 'Harvey', colour: '#3563e0' },
-  { id: 'tash', name: 'Tash', colour: '#a5693d' },
-];
-
-export const playerById = Object.fromEntries(PLAYERS.map((p) => [p.id, p])) as Record<PlayerId, Player>;
+import type { PlayerId } from './events.ts';
 
 /** 1st gets the first number, 2nd the second, and so on. Everyone else gets nothing. */
 export const DEFAULT_POINTS = [5, 4, 3, 2, 1];
@@ -91,23 +69,24 @@ export interface Result {
 /**
  * Places and points for one game. Level players share the place and its
  * points, and the next place is skipped (1st, 1st, 3rd). `usual` is the
- * league's points, for rounds without their own.
+ * league's points, for rounds without their own. Only the roster counts.
  */
-export function results(game: Game, usual: number[]): Result[] {
+export function results(game: Game, usual: number[], roster: PlayerId[]): Result[] {
   const points = game.points ?? usual;
   const dsq = new Set(game.dsq);
   const placed: { id: PlayerId; place: number }[] = [];
 
   if (game.mode === 'order') {
     game.order
-      .filter((id) => !dsq.has(id) && playerById[id])
+      .filter((id) => !dsq.has(id) && roster.includes(id))
       .forEach((id, i) => {
         const tied = i > 0 && game.ties.includes(id);
         placed.push({ id, place: tied ? placed[i - 1].place : i + 1 });
       });
   } else {
     const sign = game.mode === 'high' ? -1 : 1;
-    PLAYERS.map((p) => ({ id: p.id, value: parseScore(game.scores[p.id]) }))
+    roster
+      .map((id) => ({ id, value: parseScore(game.scores[id]) }))
       .filter((r): r is { id: string; value: number } => r.value !== null && !dsq.has(r.id))
       .sort((a, b) => sign * (a.value - b.value))
       .forEach((r, i, all) => {
@@ -120,13 +99,15 @@ export function results(game: Game, usual: number[]): Result[] {
   const score = (id: PlayerId) => (game.mode === 'order' ? '' : (game.scores[id] ?? '').trim());
   return [
     ...placed.map((r) => ({ ...r, points: points[r.place - 1] ?? 0, dsq: false, score: score(r.id) })),
-    ...PLAYERS.filter((p) => !seen.has(p.id)).map((p) => ({
-      id: p.id,
-      place: null,
-      points: 0,
-      dsq: dsq.has(p.id),
-      score: score(p.id),
-    })),
+    ...roster
+      .filter((id) => !seen.has(id))
+      .map((id) => ({
+        id,
+        place: null,
+        points: 0,
+        dsq: dsq.has(id),
+        score: score(id),
+      })),
   ];
 }
 
@@ -141,19 +122,22 @@ export interface Standing {
 }
 
 /** The overall table. Level on points is a shared rank; most wins is listed first. */
-export function standings(league: League, exceptGameId?: string): Standing[] {
+export function standings(league: League, roster: PlayerId[], exceptGameId?: string): Standing[] {
   const total: Record<PlayerId, number> = {};
   const wins: Record<PlayerId, number> = {};
   for (const game of league.games) {
     if (game.status !== 'done' || game.id === exceptGameId) continue;
-    for (const r of results(game, league.points)) {
+    for (const r of results(game, league.points, roster)) {
       total[r.id] = (total[r.id] ?? 0) + r.points;
       if (r.place === 1) wins[r.id] = (wins[r.id] ?? 0) + 1;
     }
   }
-  const rows = PLAYERS.map((p) => ({ id: p.id, total: Math.max(0, (total[p.id] ?? 0) + (league.bonus[p.id] ?? 0)), bonus: league.bonus[p.id] ?? 0, wins: wins[p.id] ?? 0 })).sort(
-    (a, b) => b.total - a.total || b.wins - a.wins,
-  );
+  const rows = roster
+    .map((id) => {
+      const bonus = league.bonus[id] ?? 0;
+      return { id, total: Math.max(0, (total[id] ?? 0) + bonus), bonus, wins: wins[id] ?? 0 };
+    })
+    .sort((a, b) => b.total - a.total || b.wins - a.wins);
   return rows.map((row) => ({
     ...row,
     rank: rows.findIndex((r) => r.total === row.total) + 1,
@@ -169,4 +153,9 @@ export function addBonus(league: League, id: PlayerId, by: number): League {
 export function ordinal(n: number): string {
   const teen = n % 100 >= 11 && n % 100 <= 13;
   return n + (teen ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'));
+}
+
+/** "Dean", "Dean & Liv", "Dean, Liv & Tony". */
+export function listNames(names: string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} & ${names.at(-1)}`;
 }

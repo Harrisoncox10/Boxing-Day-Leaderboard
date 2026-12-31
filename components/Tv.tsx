@@ -2,27 +2,59 @@
 
 import confetti from 'canvas-confetti';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ordinal, playerById, results, standings, type Game, type League, type PlayerId, type Result, type Standing } from '@/lib/game';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { eventBySlug, personById, type PartyEvent, type PlayerId } from '@/lib/events';
+import { listNames, ordinal, results, standings, type Game, type League, type Result, type Scene, type Standing } from '@/lib/game';
 import * as sound from '@/lib/sound';
-import { isDemo, useLeague, type Photos } from '@/lib/store';
-import { Belt, Face } from './bits';
+import { TROUBLE, isDemo, useLeague, type Photos } from '@/lib/store';
+import { Clock, Midnight, isMidnight, useCountdown } from './Midnight';
+import { Face, Trophy, tint } from './bits';
 
 const SPRING = { type: 'spring', stiffness: 260, damping: 20 } as const;
-const COLOURS = ['#ffc928', '#e4322b', '#fff3d6', '#1fbfa4', '#ff8fbd'];
-const tint = (id: PlayerId) => ({ '--c': playerById[id].colour }) as CSSProperties;
+const names = (ids: PlayerId[]) => listNames(ids.map((id) => personById[id].name));
 
-function burst() {
-  const base = { colors: COLOURS, disableForReducedMotion: true, scalar: 1.5, startVelocity: 65, ticks: 260 };
-  void confetti({ ...base, particleCount: 140, spread: 75, angle: 60, origin: { x: 0, y: 0.95 } });
-  void confetti({ ...base, particleCount: 140, spread: 75, angle: 120, origin: { x: 1, y: 0.95 } });
+const EventContext = createContext<PartyEvent>(null!);
+const useEvent = () => useContext(EventContext);
+
+/** Party poppers from the corners, or fireworks in the sky. */
+function burst({ theme, confetti: colors }: PartyEvent) {
+  const base = { colors, disableForReducedMotion: true };
+  if (theme === 'midnight') {
+    for (let i = 0; i < 3; i++) {
+      const origin = { x: 0.1 + Math.random() * 0.8, y: 0.1 + Math.random() * 0.4 };
+      setTimeout(
+        () =>
+          void confetti({
+            ...base,
+            origin,
+            colors: [colors[i % colors.length], '#ffffff'],
+            particleCount: 110,
+            spread: 360,
+            startVelocity: 38,
+            gravity: 0.55,
+            decay: 0.92,
+            ticks: 150,
+            scalar: 1.1,
+            shapes: ['circle', 'star'],
+          }),
+        i * 260,
+      );
+    }
+    return;
+  }
+  const popper = { ...base, scalar: 1.5, startVelocity: 65, ticks: 260, particleCount: 140, spread: 75 };
+  void confetti({ ...popper, angle: 60, origin: { x: 0, y: 0.95 } });
+  void confetti({ ...popper, angle: 120, origin: { x: 1, y: 0.95 } });
 }
 
-const names = (ids: PlayerId[]) =>
-  ids.map((id) => playerById[id].name).join(ids.length > 2 ? ', ' : ' & ').replace(/, ([^,]*)$/, ' & $1');
-
-export function Tv() {
-  const { league, photos, offline } = useLeague();
+export function Tv({ slug }: { slug: string }) {
+  const event = eventBySlug(slug)!;
+  const { copy, theme, countdown } = event;
+  const { league, photos, closed, trouble } = useLeague(slug);
+  const left = useCountdown(closed ? undefined : countdown?.to);
+  const celebrate = useCallback(() => burst(event), [event]);
+  // A finished event has no remote, so the TV has its own buttons.
+  const [replay, setReplay] = useState<{ scene: Scene; nonce: number }>({ scene: 'board', nonce: 0 });
   const [started, setStarted] = useState(false);
   // The last reveal this screen has finished, and the last one counted in the table.
   const [shown, setShown] = useState<number | null>(null);
@@ -46,7 +78,11 @@ export function Tv() {
     if (!started) return;
     let lock: WakeLockSentinel | undefined;
     const hold = () => {
-      if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then((l) => (lock = l)).catch(() => {});
+      if (document.visibilityState === 'visible')
+        navigator.wakeLock
+          ?.request('screen')
+          .then((l) => (lock = l))
+          .catch(() => {});
     };
     hold();
     document.addEventListener('visibilitychange', hold);
@@ -59,60 +95,66 @@ export function Tv() {
   const liveId = league?.games.findLast((g) => g.status === 'live')?.id;
   const lastLive = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (liveId && lastLive.current !== liveId && started) sound.bell();
+    if (liveId && lastLive.current !== liveId && started) sound.start(theme);
     lastLive.current = liveId;
-  }, [liveId, started]);
+  }, [liveId, started, theme]);
 
   if (!league || shown === null) {
     return (
-      <main className="tv tv-wait">
-        <Belt />
-        <p>{offline ? 'Can’t reach the scores. Trying again…' : 'Lacing up the gloves…'}</p>
+      <main className="tv tv-wait" data-theme={theme}>
+        <Trophy theme={theme} />
+        <p role="status">{trouble ? TROUBLE[trouble] : copy.loading}</p>
       </main>
     );
   }
 
-  const { scene, gameId } = league.tv;
+  const scene = closed ? replay.scene : league.tv.scene;
+  const { gameId } = league.tv;
   const revealing = scene === 'reveal' ? league.games.find((g) => g.id === gameId && g.status === 'done') : undefined;
   const pending = revealing && nonce !== shown ? revealing : undefined;
   const uncounted = revealing && nonce !== counted ? revealing.id : undefined;
 
   const start = () => {
     sound.unlock();
-    sound.bell();
+    sound.start(theme);
     setStarted(true);
     document.documentElement.requestFullscreen?.().catch(() => {});
   };
 
   return (
-    <MotionConfig reducedMotion="user">
-      <main className="tv">
-        <Lights />
-        <Board league={league} photos={photos} except={uncounted} />
-        <AnimatePresence>
-          {pending && (
-            <Reveal key={`r${nonce}`} game={pending} round={roundOf(league, pending)} points={league.points} photos={photos} onDone={() => setShown(nonce!)} />
-          )}
-          {scene === 'champion' && <Champion key={`c${nonce}`} league={league} photos={photos} />}
-        </AnimatePresence>
-        {!started && (
-          <button className="ring-bell" onClick={start}>
-            Ring the bell <small>full screen, with sound</small>
-          </button>
-        )}
-        {(offline || isDemo) && <p className="tv-note">{offline ? 'Reconnecting…' : 'Demo: not connected to Supabase'}</p>}
-      </main>
-    </MotionConfig>
+    <EventContext value={event}>
+      <MotionConfig reducedMotion="user">
+        <main className="tv" data-theme={theme}>
+          <Lights />
+          <Board league={league} photos={photos} except={uncounted} closed={closed} left={left} onReplay={() => setReplay({ scene: 'champion', nonce: replay.nonce + 1 })} />
+          <AnimatePresence>
+            {pending && <Reveal key={`r${nonce}`} game={pending} round={roundOf(league, pending)} points={league.points} photos={photos} onDone={() => setShown(nonce!)} />}
+            {scene === 'champion' && <Champion key={`c${closed ? replay.nonce : nonce}`} league={league} photos={photos} />}
+            {countdown && isMidnight(left) && <Midnight key="midnight" left={left!} year={countdown.year} celebrate={celebrate} />}
+          </AnimatePresence>
+          <div className="tv-buttons">
+            {closed && scene === 'champion' && <button onClick={() => setReplay({ scene: 'board', nonce: replay.nonce + 1 })}>Show the table</button>}
+            {!started && (
+              <button onClick={start}>
+                {copy.start} <small>full screen, with sound</small>
+              </button>
+            )}
+          </div>
+          {(trouble || isDemo) && <p className="tv-note">{trouble ? 'Reconnecting…' : 'Demo: not connected to Supabase'}</p>}
+        </main>
+      </MotionConfig>
+    </EventContext>
   );
 }
 
 const roundOf = (league: League, game: Game) => league.games.indexOf(game) + 1;
 
 function Lights() {
+  const { confetti: colours } = useEvent();
   return (
     <div className="lights" aria-hidden="true">
       {Array.from({ length: 23 }, (_, i) => (
-        <i key={i} style={{ '--i': i, '--l': COLOURS[i % COLOURS.length] } as CSSProperties} />
+        <i key={i} style={{ '--i': i, '--l': colours[i % colours.length] } as CSSProperties} />
       ))}
     </div>
   );
@@ -120,12 +162,27 @@ function Lights() {
 
 // ───────────────────────── the table ─────────────────────────
 
-function Board({ league, photos, except }: { league: League; photos: Photos; except?: string }) {
-  const table = useMemo(() => standings(league, except), [league, except]);
+function Board({
+  league,
+  photos,
+  except,
+  closed,
+  left,
+  onReplay,
+}: {
+  league: League;
+  photos: Photos;
+  except?: string;
+  closed: boolean;
+  left: number | null;
+  onReplay: () => void;
+}) {
+  const { copy, roster, countdown } = useEvent();
+  const table = useMemo(() => standings(league, roster, except), [league, roster, except]);
   const done = league.games.filter((g) => g.status === 'done' && g.id !== except);
   const live = league.games.findLast((g) => g.status === 'live');
   const last = done.at(-1);
-  const lastResults = last ? results(last, league.points).filter((r) => r.points > 0) : [];
+  const lastResults = last ? results(last, league.points, roster).filter((r) => r.points > 0) : [];
   const gained = Object.fromEntries(lastResults.map((r) => [r.id, r.points]));
   const top = Math.max(table[0].total, 1);
   const leaders = table.filter((r) => r.rank === 1 && r.total > 0);
@@ -134,8 +191,14 @@ function Board({ league, photos, except }: { league: League; photos: Photos; exc
     <>
       <header className="tv-head">
         <h1>
-          <span>The</span> Boxing Day <span>Bout</span>
+          <span>{copy.title[0]}</span> {copy.title[1]} <span>{copy.title[2]}</span>
         </h1>
+        {countdown && left !== null && <Clock left={left} year={countdown.year} />}
+        {closed && leaders.length > 0 && (
+          <button className="replay" onClick={onReplay}>
+            Replay the finale
+          </button>
+        )}
         <AnimatePresence mode="wait">
           <motion.p key={live?.id ?? 'none'} className={`ticket ${live ? 'is-live' : ''}`} initial={{ y: '-150%' }} animate={{ y: 0 }} exit={{ y: '-150%' }} transition={SPRING}>
             {live ? (
@@ -143,14 +206,14 @@ function Board({ league, photos, except }: { league: League; photos: Photos; exc
                 <b>Round {roundOf(league, live)}</b> {live.name}
               </>
             ) : (
-              <b>{done.length ? `${done.length} ${done.length === 1 ? 'round' : 'rounds'} down` : 'Seconds out…'}</b>
+              <b>{closed ? 'Final result' : done.length ? `${done.length} ${done.length === 1 ? 'round' : 'rounds'} down` : copy.idle}</b>
             )}
           </motion.p>
         </AnimatePresence>
       </header>
 
       <aside className="corner">
-        <Leader leaders={leaders} photos={photos} />
+        <Leader leaders={leaders} photos={photos} closed={closed} />
         <AnimatePresence mode="popLayout">
           {last && (
             <motion.section key={last.id} className="last-round" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
@@ -179,16 +242,27 @@ function Board({ league, photos, except }: { league: League; photos: Photos; exc
   );
 }
 
-function Leader({ leaders, photos }: { leaders: Standing[]; photos: Photos }) {
-  const key = leaders.map((l) => l.id).sort().join();
+function Leader({ leaders, photos, closed }: { leaders: Standing[]; photos: Photos; closed: boolean }) {
+  const { copy, theme } = useEvent();
+  const key = leaders
+    .map((l) => l.id)
+    .sort()
+    .join();
   return (
     <section className="leader">
       <AnimatePresence mode="wait">
-        <motion.div key={key} className="leader-in" initial={{ scale: 0.6, rotate: -8, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} transition={SPRING}>
+        <motion.div
+          key={key}
+          className="leader-in"
+          initial={{ scale: 0.6, rotate: -8, opacity: 0 }}
+          animate={{ scale: 1, rotate: 0, opacity: 1 }}
+          exit={{ scale: 0.8, opacity: 0 }}
+          transition={SPRING}
+        >
           {leaders.length === 0 ? (
             <>
-              <Belt className="belt-big" />
-              <h2>Who’s taking the belt?</h2>
+              <Trophy theme={theme} big />
+              <h2>{copy.noLeader}</h2>
             </>
           ) : (
             <>
@@ -197,8 +271,8 @@ function Leader({ leaders, photos }: { leaders: Standing[]; photos: Photos }) {
                   <Face key={l.id} id={l.id} photos={photos} />
                 ))}
               </div>
-              <Belt />
-              <p>{leaders.length > 1 ? 'Neck and neck' : 'Holding the belt'}</p>
+              <Trophy theme={theme} />
+              <p>{leaders.length > 1 ? (closed ? copy.jointChampions : copy.jointLeaders) : closed ? copy.champion : copy.leader}</p>
               <h2 className={leaders.length > 1 ? 'is-long' : ''}>{leaders.length > 3 ? `${leaders.length} people` : names(leaders.map((l) => l.id))}</h2>
             </>
           )}
@@ -212,7 +286,7 @@ function Row({ row, width, gained, photos }: { row: Standing; width: number; gai
   return (
     <motion.li layout="position" transition={{ type: 'spring', stiffness: 60, damping: 14 }} className={row.total > 0 && row.rank === 1 ? 'is-first' : ''} style={tint(row.id)}>
       <span className="rank">{row.total > 0 ? row.rank : '–'}</span>
-      <span className="name">{playerById[row.id].name}</span>
+      <span className="name">{personById[row.id].name}</span>
       <span className="track">
         <span className="ribbon" style={{ width: `calc((100% - 11.5em) * ${width})` }} />
         <Face id={row.id} photos={photos} />
@@ -233,9 +307,10 @@ function byPlace(rows: Result[]): Result[][] {
 }
 
 function Reveal({ game, round, points, photos, onDone }: { game: Game; round: number; points: number[]; photos: Photos; onDone: () => void }) {
+  const event = useEvent();
   // What to show is fixed when the reveal starts, so a late edit can't jumble it.
   const [{ groups, rest, dsq }] = useState(() => {
-    const all = results(game, points);
+    const all = results(game, points, event.roster);
     return {
       groups: byPlace(all.filter((r) => r.points > 0)),
       rest: all.filter((r) => r.place !== null && r.points === 0),
@@ -251,17 +326,17 @@ function Reveal({ game, round, points, photos, onDone }: { game: Game; round: nu
   useEffect(() => {
     const winnerNext = step === lastStep - 1;
     const wait = step === 0 ? 2600 : step === lastStep ? 8000 : winnerNext ? 3200 : step === 1 && !rest.length && !dsq.length ? 500 : 1700;
-    if (step === 0) sound.bell(2);
+    if (step === 0) sound.start(event.theme);
     if (step === 1 && dsq.length) sound.thud();
     if (step > 1 && step < lastStep) sound.pop(step);
     if (winnerNext) sound.drumroll(wait / 1000);
     if (step === lastStep) {
       sound.fanfare();
-      burst();
+      burst(event);
     }
     const t = setTimeout(() => (step === lastStep ? done.current() : setStep(step + 1)), wait);
     return () => clearTimeout(t);
-  }, [step, lastStep, rest.length, dsq.length]);
+  }, [step, lastStep, rest.length, dsq.length, event]);
 
   const people = groups.reduce((n, g) => n + g.length, 0);
 
@@ -280,7 +355,7 @@ function Reveal({ game, round, points, photos, onDone }: { game: Game; round: nu
                 {step >= g + 2 && (
                   <motion.div className="stair-in" initial={{ y: '110%' }} animate={{ y: 0 }} transition={SPRING}>
                     <Face id={r.id} photos={photos} />
-                    <h3>{playerById[r.id].name}</h3>
+                    <h3>{personById[r.id].name}</h3>
                     <div className="block" style={{ height: `${7 + (14 * (g + 1)) / groups.length}em` }}>
                       <b>{ordinal(r.place!)}</b>
                       <span>+{r.points}</span>
@@ -303,7 +378,13 @@ function Reveal({ game, round, points, photos, onDone }: { game: Game; round: nu
             </span>
           ))}
           {dsq.map((r) => (
-            <motion.span key={r.id} className="is-dsq" initial={{ scale: 3, rotate: 25, opacity: 0 }} animate={{ scale: 1, rotate: -4, opacity: 1 }} transition={{ ...SPRING, delay: 0.1 }}>
+            <motion.span
+              key={r.id}
+              className="is-dsq"
+              initial={{ scale: 3, rotate: 25, opacity: 0 }}
+              animate={{ scale: 1, rotate: -4, opacity: 1 }}
+              transition={{ ...SPRING, delay: 0.1 }}
+            >
               <Face id={r.id} photos={photos} />
               <em>DSQ</em>
             </motion.span>
@@ -317,7 +398,9 @@ function Reveal({ game, round, points, photos, onDone }: { game: Game; round: nu
 // ───────────────────────── the belt ─────────────────────────
 
 function Champion({ league, photos }: { league: League; photos: Photos }) {
-  const [table] = useState(() => standings(league).filter((r) => r.total > 0));
+  const event = useEvent();
+  const { copy, theme, roster } = event;
+  const [table] = useState(() => standings(league, roster).filter((r) => r.total > 0));
   const champions = table.filter((r) => r.rank === 1);
   const second = table.filter((r) => r.rank > 1 && r.rank === table[champions.length]?.rank);
   const third = table.slice(champions.length + second.length).filter((r, _, all) => r.rank === all[0].rank);
@@ -325,7 +408,7 @@ function Champion({ league, photos }: { league: League; photos: Photos }) {
 
   useEffect(() => {
     const wait = [2600, 2600, 4200][step];
-    if (step === 0) sound.bell();
+    if (step === 0) sound.start(theme);
     if (step === 1 || step === 2) sound.pop(step * 2);
     if (step === 2) sound.drumroll(4.2);
     if (step < 3) {
@@ -333,10 +416,11 @@ function Champion({ league, photos }: { league: League; photos: Photos }) {
       return () => clearTimeout(t);
     }
     sound.fanfare();
-    burst();
-    const party = setInterval(burst, 2200);
+    const cheer = () => burst(event);
+    cheer();
+    const party = setInterval(cheer, 2200);
     return () => clearInterval(party);
-  }, [step]);
+  }, [step, theme, event]);
 
   if (!champions.length) return null;
 
@@ -345,25 +429,31 @@ function Champion({ league, photos }: { league: League; photos: Photos }) {
       <div className="rays" aria-hidden="true" />
       <Runner rows={third} show={step >= 1} photos={photos} />
       <div className="champ">
-          {step < 3 ? (
-            <motion.div key="wait" className="champ-wait" animate={step === 2 ? { rotate: [-2, 2, -2] } : {}} transition={step === 2 ? { repeat: Infinity, duration: 0.18 } : {}}>
-              <Belt className="belt-big" />
-              <h2>And your champion is…</h2>
-            </motion.div>
-          ) : (
-            <motion.div key="champ" className="champ-in" initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 160, damping: 11 }}>
-              <div className={`leader-faces n${Math.min(champions.length, 4)}`}>
-                {champions.slice(0, 4).map((r) => (
-                  <Face key={r.id} id={r.id} photos={photos} />
-                ))}
-              </div>
-              <Belt />
-              <h2 className={champions.length > 1 ? 'is-long' : ''}>{names(champions.map((r) => r.id))}</h2>
-              <p>
-                {champions.length > 1 ? 'Joint Boxing Day champions' : 'Boxing Day champion'}, {champions[0].total} points
-              </p>
-            </motion.div>
-          )}
+        {step < 3 ? (
+          <motion.div key="wait" className="champ-wait" animate={step === 2 ? { rotate: [-2, 2, -2] } : {}} transition={step === 2 ? { repeat: Infinity, duration: 0.18 } : {}}>
+            <Trophy theme={theme} big />
+            <h2>And your champion is…</h2>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="champ"
+            className="champ-in"
+            initial={{ scale: 0, rotate: -20 }}
+            animate={{ scale: 1, rotate: 0 }}
+            transition={{ type: 'spring', stiffness: 160, damping: 11 }}
+          >
+            <div className={`leader-faces n${Math.min(champions.length, 4)}`}>
+              {champions.slice(0, 4).map((r) => (
+                <Face key={r.id} id={r.id} photos={photos} />
+              ))}
+            </div>
+            <Trophy theme={theme} />
+            <h2 className={champions.length > 1 ? 'is-long' : ''}>{names(champions.map((r) => r.id))}</h2>
+            <p>
+              {champions.length > 1 ? copy.jointChampions : copy.champion}, {champions[0].total} points
+            </p>
+          </motion.div>
+        )}
       </div>
       <Runner rows={second} show={step >= 2} photos={photos} />
     </motion.div>

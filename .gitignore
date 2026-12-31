@@ -158,3 +158,8 @@ vite.config.ts.timestamp-*
 
 next-env.d.ts
 *.tsbuildinfo
+
+# end-to-end tests
+e2e/.cache/
+test-results/
+playwright-report/
